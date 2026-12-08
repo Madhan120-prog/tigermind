@@ -10,3 +10,4 @@ beautifulsoup4
 httpx
 pdfplumber
 pytest
+mypy

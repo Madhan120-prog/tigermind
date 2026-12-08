@@ -47,3 +47,10 @@ def test_figure_far_from_any_trigger_is_not_flagged():
     padding = " ".join(["word"] * 40)
     answer = f"Housing costs $4,200 per semester. {padding} International students are welcome."
     assert _asserts_figure_on_deferred_topic(answer, DEFERRALS) is None
+
+
+def test_deferral_with_no_triggers_is_skipped_not_matched():
+    # A deferral entry with an empty trigger list must be skipped, not
+    # compiled into an empty regex that matches everywhere.
+    deferrals = [{"triggers": [], "because": "x", "refer_to": "y"}]
+    assert _asserts_figure_on_deferred_topic("The fee is $250 per term.", deferrals) is None

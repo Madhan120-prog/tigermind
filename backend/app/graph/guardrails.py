@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 
 from app.agents.generic_domain_agent import generic_domain_agent, retry_constraint_for
 from app.config.loader import get_domain
@@ -21,6 +22,9 @@ DEFERRAL_TEMPLATE = (
 
 
 FIGURE_WINDOW_CHARS = 100
+
+# Given the deferral the first answer violated, return a regenerated answer.
+Regenerate = Callable[[dict], str]
 
 _URL_PATTERN = re.compile(r"https?://\S+")
 
@@ -49,10 +53,12 @@ def _asserts_figure_on_deferred_topic(answer: str, deferrals: list[dict]) -> dic
     lowered = _CONTACT_PATTERN.sub(" ", _URL_PATTERN.sub(" ", answer)).lower()
     for deferral in deferrals:
         triggers = [trigger.lower() for trigger in deferral.get("triggers", [])]
+        if not triggers:
+            continue
         # Blank the trigger words out of the window before looking for a
         # digit: "f-1" and "f1" contain one, so a trigger would otherwise
         # match itself and defer any answer that merely named the topic.
-        blanking = re.compile("|".join(re.escape(trigger) for trigger in triggers)) if triggers else None
+        blanking = re.compile("|".join(re.escape(trigger) for trigger in triggers))
         for trigger in triggers:
             for match in re.finditer(rf"\b{re.escape(trigger)}\b", lowered):
                 start = max(0, match.start() - FIGURE_WINDOW_CHARS)
@@ -100,7 +106,7 @@ def check_domain(
     hits: list[dict],
     answer: str,
     sources: list[str],
-    regenerate=None,
+    regenerate: Regenerate | None = None,
 ) -> dict:
     """The actual per-domain guardrail: deferral checks, then the
     confidence gate. Runs once per active domain, before any multi-domain
@@ -160,8 +166,12 @@ def domain_guardrail_check(state: AppState) -> dict:
     def regenerate(deferral: dict) -> str:
         return generic_domain_agent(state, extra_constraint=retry_constraint_for(deferral))["answer"]
 
+    domain = state["domain"]
+    # Every Send into this node carries its own domain; None here means the
+    # fan-out in build_app.py was wired wrong, so fail loudly.
+    assert domain is not None, "domain_guardrail_check reached without a domain"
     checked = check_domain(
-        state["domain"], state["question"], state["retrieved"], state["answer"], state["sources"],
+        domain, state["question"], state["retrieved"], state["answer"], state["sources"],
         regenerate=regenerate,
     )
     return {"domain_results": [checked]}
